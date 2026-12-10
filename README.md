@@ -1,3 +1,4 @@
+'''
 data/
 ├── chip
 │   └── regulons.parquet        # 'chrom', 'start', 'end', 'score', 'name', 'tf_gene_id', 'gene_id', 'gene_name', 'gene_strand', 'dist_to_atg', 'motif_id', 'motif_score', 'motif_strand', 'lfdr', 'site_id'
@@ -22,3 +23,4 @@ data/
     ├── features.parquet        # 'feature_idx', 'prio_score', 'prio_rank', 'ic_diff', 'blocky_corr', 'prop_not_repeat', 'consensus_iupac', 'motif_q_value', 'is_motif', 'best_tf', 'best_matrix_id', 'best_p', 'best_q', 'tf_gene_ids', 'n_peaks', 'n_ctrl', 'pi0_storey', 'n_kept', 'kept_fdr', 'min_activation_kept', 'n_regulon_peaks', 'n_genes'
     ├── peaks.parquet           # 'feature_idx', 'peak_number', 'chrom', 'start', 'end', 'score', 'width', 'peak_rank', 'motif_score', 'lfdr', 'p_motif', 'fdr', 'kept'
     └── regulons.parquet        # 'chrom', 'start', 'end', 'score', 'feature_idx', 'gene_id', 'gene_name', 'gene_strand', 'dist_to_atg', 'peak_number', 'peak_rank', 'motif_score', 'lfdr'
+'''
