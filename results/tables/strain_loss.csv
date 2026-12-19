@@ -1,0 +1,5 @@
+step,n_remaining,n_lost_vs_previous,pct_lost_vs_previous,pct_lost_vs_start
+isolates in isolates.parquet,969,0,0.0,0.0
+genotyped (listed in isolates.txt),943,26,2.6831785345717236,2.6831785345717285
+... with expression data,943,0,0.0,2.6831785345717285
+... euploid (aneuploid and unknown dropped),743,200,21.208907741251327,23.323013415892667

@@ -1,0 +1,31 @@
+{
+  "data": "D:\\Desktop\\SAE-GWAS\\sae_gwas_data\\processed_no_sae",
+  "out": "results",
+  "no_plots": false,
+  "tfs": null,
+  "min_genes": 10,
+  "statuses": [
+    "present",
+    "unannotated"
+  ],
+  "min_gene_coverage": 0.9,
+  "max_missing": 0.1,
+  "min_maf": 0.05,
+  "covariates": [],
+  "no_loco": false,
+  "clade_kernel": true,
+  "clade_grid": [
+    0.0,
+    0.1,
+    0.25,
+    0.5,
+    0.75
+  ],
+  "reml": true,
+  "cis_upstream": 1000,
+  "cis_downstream": 0,
+  "keep_tf_locus": false,
+  "tf_upstream": 0,
+  "zoom": 100000,
+  "hit_p": 1e-05
+}
