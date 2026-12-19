@@ -1,0 +1,5 @@
+status,n_tfs,meaning,pct_tfs,tfs
+tested,36,tested (lowest p in TF gene reported),78.26086956521739,"abf1,aft2,azf1,bas1,cad1,cbf1,cin5,cup9,fkh2,gcn4,hap3,hap5,ino2,ino4,leu3,mac1,mbp1,mcm1,met31,mig1,pdr1,rfx1,rlm1,rpn4,rsc3,sko1,stb3,stb5,stp1,stp2,sut1,tbf1,tea1,ume6,urc2,yap7"
+masked,9,uninformative: TF gene cis-masked for its regulon,19.565217391304348,"fkh1,hap1,mig2,nrg1,pdr3,rap1,reb1,swi4,yrr1"
+no_snps,1,uninformative: no QC-passing SNP in TF gene,2.1739130434782608,met32
+no_tf_gene,0,uninformative: TF gene not in annotation,0.0,
