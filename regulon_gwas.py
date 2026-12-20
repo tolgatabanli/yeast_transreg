@@ -8,12 +8,17 @@ Pipeline
 --------
 1. Strains   : genotyped (isolates.txt) AND expression available AND euploid
                (aneuploid == False in isolates.parquet; aneuploid and unknown
-               strains are dropped). Strain attrition is logged.
+               strains are dropped). With --keep-aneuploid the aneuploid strains
+               are kept and only an unknown status drops a strain. Strain
+               attrition is logged.
 2. Expression: expression.parquet + genes.parquet (row-aligned, joined on
                isolate/local_gene_id) -> keep reference genes (gene_id not null),
                gene status in --statuses; everything else = NaN. log2(TPM+1),
                genes measured in >= --min-gene-coverage of strains, z-scored per
-               gene ACROSS the analysed strains.
+               gene ACROSS the analysed strains. With --correct-aneuploidy each
+               gene is first regressed on log2(copies of its chromosome / ploidy)
+               and the residuals are z-scored instead (copies_I .. copies_XVI in
+               isolates.parquet; slopes written to tables/aneuploidy_slopes.csv).
 3. Phenotype : ONE regulon score per strain and regulon = mean z-score of the
                regulon's genes (chip/regulons.parquet). Computed once, never per
                SNP. One GWAS per regulon.
@@ -71,7 +76,11 @@ Shared conventions (checked only where noted - get these right):
 isolates.parquet      one row per isolate
     isolate           str          strain ID
     has_expression    bool         strains without expression are dropped
-    aneuploid         bool / null  only False is kept (True and missing dropped)
+    aneuploid         bool / null  only False is kept (True and missing dropped);
+                                   with --keep-aneuploid only missing is dropped
+    ploidy            int          chromosome sets of the strain; --correct-aneuploidy only
+    copies_I .. copies_XVI
+                      float        copies of each chromosome; --correct-aneuploidy only
     clade             str / null   clade kernel and colours in top_snp_by_clade.png;
                                    strains without a clade are singletons
     <any column>                   usable as a fixed effect via --covariates
@@ -135,6 +144,11 @@ Input / output
   --out PATH             output folder [gwas_results]
   --no-plots             write tables only, no figures (much faster)
 
+Aneuploidy
+  --keep-aneuploid       keep aneuploid strains instead of dropping them
+  --correct-aneuploidy   regress every gene on log2(copies of its chromosome / ploidy)
+                         and z-score the residuals; needs --keep-aneuploid
+
 Regulons
   --tfs NAME ...         only these TFs (names from regulons.parquet) [all]
   --min-genes N          skip regulons with fewer measured targets [10]
@@ -183,7 +197,7 @@ Output layout (--out)
     run_config.json            all arguments
     tables/                    summary, TF-gene test, per-regulon loss,
                                genotype/strain loss, hits, hotspots, scores,
-                               variance ratios
+                               variance ratios, aneuploidy slopes
     figures/overview/          figures across all regulons
     regulons/<tf>/             gwas.parquet + manhattan, locus zoom, top-SNP plot
 
@@ -194,6 +208,7 @@ Usage
     python regulon_gwas.py --data proj --out res_tf --keep-tf-locus --tf-upstream 1000
     python regulon_gwas.py --data proj --out res_cov --covariates library reads
     python regulon_gwas.py --data proj --out res_clade --clade-kernel
+    python regulon_gwas.py --data proj --out res_aneu --keep-aneuploid --correct-aneuploidy
 """
 import argparse
 import json
@@ -244,24 +259,30 @@ def loss_table(steps):
 # --------------------------------------------------------------------------- #
 # 1. strains
 # --------------------------------------------------------------------------- #
-def select_strains(root):
+def select_strains(root, keep_aneuploid=False):
     iso = pd.read_parquet(find(root, "isolates.parquet")).set_index("isolate")
     fam = [l.strip() for l in open(find(root, "isolates.txt")) if l.strip()]
     geno = [s for s in fam if s in iso.index]
     sub = iso.loc[geno]
     with_expr = sub[sub["has_expression"].astype(bool)]
-    euploid = with_expr[with_expr["aneuploid"] == False]  # noqa: E712
-    strains = list(euploid.index)
     n_an = int((with_expr["aneuploid"] == True).sum())  # noqa: E712
     n_unk = int(with_expr["aneuploid"].isna().sum())
+    if keep_aneuploid:
+        kept = with_expr[with_expr["aneuploid"].notna()]
+        step = "... aneuploidy status known (aneuploid strains kept)"
+        msg = f"{n_an} aneuploid kept, {n_unk} unknown dropped"
+    else:
+        kept = with_expr[with_expr["aneuploid"] == False]  # noqa: E712
+        step = "... euploid (aneuploid and unknown dropped)"
+        msg = f"{n_an} aneuploid and {n_unk} unknown dropped"
+    strains = list(kept.index)
     loss = loss_table([
         ("isolates in isolates.parquet", len(iso)),
         ("genotyped (listed in isolates.txt)", len(geno)),
         ("... with expression data", len(with_expr)),
-        ("... euploid (aneuploid and unknown dropped)", len(strains)),
+        (step, len(strains)),
     ])
-    log(f"strains: {len(iso)} isolates, {len(geno)} genotyped, {n_an} aneuploid and "
-        f"{n_unk} unknown dropped -> {len(strains)} analysed "
+    log(f"strains: {len(iso)} isolates, {len(geno)} genotyped, {msg} -> {len(strains)} analysed "
         f"({loss['pct_lost_vs_start'].iloc[-1]:.1f}% of all isolates lost)")
     return strains, fam, iso, loss
 
@@ -269,7 +290,50 @@ def select_strains(root):
 # --------------------------------------------------------------------------- #
 # 2. expression -> z-scores
 # --------------------------------------------------------------------------- #
-def load_zscores(root, strains, statuses, min_cov):
+def aneuploidy_residuals(root, M, iso, strains):
+    """Remove the chromosome copy-number effect from each gene's expression.
+
+    Per gene i, regress y_i,s = log2(TPM + 1) on log2(c_i,s), where c_i,s = copies of
+    gene i's chromosome in strain s / ploidy of s, and return the residuals (plus the
+    gene's mean). Slope 1 = expression proportional to copy number, 0 = fully
+    compensated. Euploid strains have log2(c) = 0 and stay unchanged."""
+    ann = pd.read_parquet(find(root, "gene_annotation.parquet"), columns=["gene_id", "chrom"])
+    chrom_of = ann.drop_duplicates("gene_id").set_index("gene_id")["chrom"].astype(str)
+    ploidy = iso.loc[strains, "ploidy"].astype(float).values
+    R = M.copy()
+    slopes = []
+    for c in ROMAN:
+        col = f"copies_{c}"
+        if col not in iso.columns:
+            continue
+        ratio = iso.loc[strains, col].astype(float).values / ploidy
+        if np.isnan(ratio).any():
+            sys.exit(f"missing copy number in {col} for an analysed strain")
+        x = np.log2(ratio)
+        n_aneu = int((x != 0).sum())
+        genes_c = [g for g in M.index if chrom_of.get(g) == c]
+        if not genes_c or n_aneu == 0:
+            continue
+        Yc = M.loc[genes_c].values                                # genes x strains
+        ok = ~np.isnan(Yc)
+        Xb = np.where(ok, x[None, :], np.nan)
+        xm = np.nanmean(Xb, axis=1, keepdims=True)
+        ym = np.nanmean(Yc, axis=1, keepdims=True)
+        sxx = np.nansum((Xb - xm) ** 2, axis=1, keepdims=True)
+        sxy = np.nansum((Xb - xm) * (Yc - ym), axis=1, keepdims=True)
+        bc = np.where(sxx > 0, sxy / np.where(sxx > 0, sxx, 1.0), 0.0)
+        R.loc[genes_c] = Yc - bc * (x[None, :] - xm)              # = residual + gene mean
+        slopes.append(pd.DataFrame({"gene_id": genes_c, "chrom": c, "n_aneuploid_strains": n_aneu,
+                                    "slope_log2_copy_ratio": bc[:, 0]}))
+    slopes = pd.concat(slopes, ignore_index=True) if slopes else pd.DataFrame()
+    if len(slopes):
+        q = slopes["slope_log2_copy_ratio"].quantile([0.25, 0.5, 0.75]).values
+        log(f"aneuploidy correction: {len(slopes)} genes corrected; slope on log2 copy ratio "
+            f"median {q[1]:.2f} (IQR {q[0]:.2f} to {q[2]:.2f}); 1 = proportional to copy number")
+    return R, slopes
+
+
+def load_zscores(root, strains, statuses, min_cov, iso=None, correct_aneuploidy=False):
     log("reading expression ...")
     e = pd.read_parquet(find(root, "expression.parquet"),
                         columns=["isolate", "local_gene_id", "tpm"])
@@ -291,10 +355,14 @@ def load_zscores(root, strains, statuses, min_cov):
     M = M[cov >= min_cov]
     sd = M.std(axis=1, ddof=1)
     M = M[sd > 0]
+    slopes = pd.DataFrame()
+    if correct_aneuploidy:
+        M, slopes = aneuploidy_residuals(root, M, iso, strains)
+        M = M[M.std(axis=1, ddof=1) > 0]
     Z = M.sub(M.mean(axis=1), axis=0).div(M.std(axis=1, ddof=1), axis=0)
     log(f"expression: {Z.shape[0]} genes x {Z.shape[1]} strains after filtering "
         f"(status in {sorted(statuses)}, measured in >= {min_cov:.0%} of strains)")
-    return Z
+    return Z, slopes
 
 
 # --------------------------------------------------------------------------- #
@@ -1056,6 +1124,12 @@ def main():
     g.add_argument("--data", required=True, metavar="PATH", help="project folder, searched recursively for the input files")
     g.add_argument("--out", default="gwas_results", metavar="PATH", help="output folder")
     g.add_argument("--no-plots", action="store_true", help="write tables only, no figures")
+    g = ap.add_argument_group("aneuploidy")
+    g.add_argument("--keep-aneuploid", action="store_true",
+                   help="keep aneuploid strains (default: drop them)")
+    g.add_argument("--correct-aneuploidy", action="store_true",
+                   help="regress each gene's log2 expression on log2(copies of its chromosome / ploidy) "
+                        "and z-score the residuals; needs --keep-aneuploid")
     g = ap.add_argument_group("regulons")
     g.add_argument("--tfs", nargs="*", metavar="NAME", help="only these TFs (names from regulons.parquet); default: all")
     g.add_argument("--min-genes", type=int, default=10, metavar="N", help="skip regulons with fewer measured targets")
@@ -1095,6 +1169,8 @@ def main():
     g.add_argument("--zoom", type=int, default=100000, metavar="BP", help="half-width of the locus zoom around the TF gene")
     g.add_argument("--hit-p", type=float, default=1e-5, metavar="P", help="p threshold for hits.csv, the hit map and hotspots")
     a = ap.parse_args()
+    if a.correct_aneuploidy and not a.keep_aneuploid:
+        sys.exit("--correct-aneuploidy needs --keep-aneuploid")
     if a.cis_upstream < MIN_CIS_UPSTREAM:
         sys.exit(f"--cis-upstream must be >= {MIN_CIS_UPSTREAM} bp")
 
@@ -1104,8 +1180,11 @@ def main():
         d.mkdir(parents=True, exist_ok=True)
     (out / "run_config.json").write_text(json.dumps(vars(a), indent=2))
 
-    strains, fam, iso, strain_loss = select_strains(a.data)
-    Z = load_zscores(a.data, strains, set(a.statuses), a.min_gene_coverage)
+    strains, fam, iso, strain_loss = select_strains(a.data, keep_aneuploid=a.keep_aneuploid)
+    Z, aneu_slopes = load_zscores(a.data, strains, set(a.statuses), a.min_gene_coverage,
+                                  iso=iso, correct_aneuploidy=a.correct_aneuploidy)
+    if len(aneu_slopes):
+        aneu_slopes.to_csv(tdir / "aneuploidy_slopes.csv", index=False)
     Y, info, gene_sets = regulon_scores(a.data, Z, set(a.tfs or []), a.min_genes, drop_tf_gene=a.keep_tf_locus)
     if Y.empty:
         sys.exit("no usable regulons")
@@ -1215,7 +1294,8 @@ def main():
     if ann is not None and len(hits):
         sa = pd.read_parquet(ann)
         sa = sa[sa["snp"].isin(set(hits["snp"]))].copy()
-        sa["label"] = sa["gene_name"].fillna(sa["gene_id"]).astype(str) + " (" + sa["region"].astype(str) + ")"
+        name = sa["gene_name"].fillna(sa["gene_id"]).fillna("unknown gene").astype(str)
+        sa["label"] = name + " (" + sa["region"].fillna("unknown region").astype(str) + ")"
         hits = hits.merge(sa.groupby("snp")["label"].apply("; ".join).rename("nearby_genes").reset_index(),
                           on="snp", how="left")
     hits.sort_values("p").to_csv(tdir / "hits.csv", index=False)

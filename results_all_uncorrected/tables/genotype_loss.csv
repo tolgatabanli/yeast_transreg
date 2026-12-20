@@ -1,0 +1,5 @@
+step,n_remaining,n_lost_vs_previous,pct_lost_vs_previous,pct_lost_vs_start
+SNPs in G.npy (after dataset-build filters),105671,0,0.0,0.0
+missing <= 10% in analysed strains,99399,6272,5.9354032799916725,5.935403279991669
+... and MAF >= 0.05 in analysed strains,99345,54,0.054326502278694955,5.986505285272214
+... and polymorphic,99345,0,0.0,5.986505285272214

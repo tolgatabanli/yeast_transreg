@@ -1,0 +1,5 @@
+step,n_remaining,n_lost_vs_previous,pct_lost_vs_previous,pct_lost_vs_start
+isolates in isolates.parquet,969,0,0.0,0.0
+genotyped (listed in isolates.txt),943,26,2.6831785345717236,2.6831785345717285
+... with expression data,943,0,0.0,2.6831785345717285
+... aneuploidy status known (aneuploid strains kept),942,1,0.10604453870625663,2.786377708978327

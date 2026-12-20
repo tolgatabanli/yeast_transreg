@@ -1,0 +1,33 @@
+{
+  "data": "C:\\Users\\shade\\Downloads\\sae_gwas_data\\sae_gwas_data\\processed",
+  "out": "results_baseline",
+  "no_plots": false,
+  "keep_aneuploid": false,
+  "correct_aneuploidy": false,
+  "tfs": null,
+  "min_genes": 10,
+  "statuses": [
+    "present",
+    "unannotated"
+  ],
+  "min_gene_coverage": 0.9,
+  "max_missing": 0.1,
+  "min_maf": 0.05,
+  "covariates": [],
+  "no_loco": false,
+  "clade_kernel": false,
+  "clade_grid": [
+    0.0,
+    0.1,
+    0.25,
+    0.5,
+    0.75
+  ],
+  "reml": true,
+  "cis_upstream": 1000,
+  "cis_downstream": 0,
+  "keep_tf_locus": true,
+  "tf_upstream": 1000,
+  "zoom": 100000,
+  "hit_p": 1e-05
+}
