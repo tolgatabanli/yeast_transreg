@@ -1,0 +1,6 @@
+item,value
+tf_gene_id,YOL028C
+tf_gene_name,YAP7
+"r(TF expression, original score)",0.6267195311099675
+"r(TF expression, corrected score)",0.23107020557371924
+regulons with p < top-p near the TF gene (corrected),"yap7, cad1"

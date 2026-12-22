@@ -1,0 +1,33 @@
+{
+  "data": "D:\\Master TUM-LMU\\Proyecto Machine Learning for Human Genetics\\sae_gwas_data\\sae_gwas_data\\processed",
+  "runs": [
+    "results_baseline",
+    "results_all_uncorrected",
+    "results_aneuploidy_corrected"
+  ],
+  "out": "results_global_factor",
+  "no_plots": false,
+  "write_gwas": false,
+  "n_factors": 1,
+  "factor_source": "scores",
+  "drivers": [
+    "library",
+    "run",
+    "clade",
+    "ecology",
+    "domestication",
+    "mating_type",
+    "ploidy",
+    "heterozygous",
+    "aneuploid",
+    "reads"
+  ],
+  "n_perm": 200,
+  "seed": 0,
+  "min_hotspot_regulons": 3,
+  "hotspot_window": 20000,
+  "tf": "yap7",
+  "zoom": 25000,
+  "hit_p": null,
+  "top_p": 1e-06
+}
